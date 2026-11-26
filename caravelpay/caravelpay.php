@@ -1,6 +1,6 @@
 <?php
 /**
- * Caravel Pay for PrestaShop 1.7.7+ and 8.x.
+ * Caravel Pay for PrestaShop 1.7.7+, 8.x and 9.x.
  *
  * Buyers pay by card, Apple Pay or Google Pay on the hosted Caravel Pay checkout; the store is paid
  * in USDC (or the token the buyer used) on Polygon, minus the 2% Caravel fee. Saving a payout wallet connects
@@ -29,7 +29,7 @@ use PrestaShop\PrestaShop\Core\Payment\PaymentOption;
 
 class CaravelPay extends PaymentModule
 {
-    const VERSION = '1.2.1';
+    const VERSION = '1.2.2';
 
     /** @var CaravelPayService|null */
     private $service;
@@ -41,7 +41,7 @@ class CaravelPay extends PaymentModule
         $this->version = self::VERSION;
         $this->author = 'Caravel Pay';
         $this->need_instance = 0;
-        $this->ps_versions_compliancy = array('min' => '1.7.7.0', 'max' => '8.99.99');
+        $this->ps_versions_compliancy = array('min' => '1.7.7.0', 'max' => '9.99.99');
         $this->bootstrap = true;
         $this->controllers = array('redirect', 'webhook', 'return');
         $this->currencies = true;

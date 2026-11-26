@@ -166,7 +166,7 @@ class CaravelPayStore
      */
     public function lock($idOrder)
     {
-        return (int) Db::getInstance()->getValue("SELECT GET_LOCK('" . pSQL(_DB_NAME_ . '.caravelpay.' . (int) $idOrder) . "', 0)") === 1;
+        return (int) Db::getInstance()->getValue("SELECT GET_LOCK('" . pSQL(self::lockName($idOrder)) . "', 0)") === 1;
     }
 
     /**
@@ -174,7 +174,20 @@ class CaravelPayStore
      */
     public function unlock($idOrder)
     {
-        Db::getInstance()->getValue("SELECT RELEASE_LOCK('" . pSQL(_DB_NAME_ . '.caravelpay.' . (int) $idOrder) . "')");
+        Db::getInstance()->getValue("SELECT RELEASE_LOCK('" . pSQL(self::lockName($idOrder)) . "')");
+    }
+
+    /**
+     * A 43-character lock name (always within MySQL 5.7+/8.0's 64-character GET_LOCK limit).
+     *
+     * @param int         $idOrder Order id.
+     * @param string|null $dbName  Database name (defaults to _DB_NAME_).
+     * @return string
+     */
+    public static function lockName($idOrder, $dbName = null)
+    {
+        $db = $dbName !== null ? (string) $dbName : (string) _DB_NAME_;
+        return 'caravelpay_' . substr(hash('sha256', $db . ':' . (int) $idOrder), 0, 32);
     }
 
     /**
