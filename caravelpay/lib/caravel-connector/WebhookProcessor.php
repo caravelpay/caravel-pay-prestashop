@@ -45,6 +45,19 @@ final class WebhookProcessor
     }
 
     /**
+     * Test mode (1.2.3): whether the store is in test mode now. Test checkouts are applied only while it is on, and a
+     * test checkout never completes an order (OrderSync).
+     *
+     * @param bool $on Test mode setting.
+     * @return $this
+     */
+    public function withTestMode($on)
+    {
+        $this->sync->withTestMode($on);
+        return $this;
+    }
+
+    /**
      * @param string $body    Raw request body.
      * @param array  $headers Request headers (any case; "Caravel-Merchant", "HTTP_CARAVEL_MERCHANT" and "caravel_merchant" all work).
      * @param string $method  Request method.

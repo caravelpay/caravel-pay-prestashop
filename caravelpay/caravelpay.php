@@ -29,7 +29,7 @@ use PrestaShop\PrestaShop\Core\Payment\PaymentOption;
 
 class CaravelPay extends PaymentModule
 {
-    const VERSION = '1.2.2';
+    const VERSION = '1.2.3';
 
     /** @var CaravelPayService|null */
     private $service;
@@ -88,7 +88,7 @@ class CaravelPay extends PaymentModule
     public function uninstall()
     {
         $this->service()->connection->forget();
-        foreach (array('CARAVELPAY_WALLET', 'CARAVELPAY_TITLE', 'CARAVELPAY_DESCRIPTION', 'CARAVELPAY_FEE_MODE', 'CARAVELPAY_FX_BUFFER') as $key) {
+        foreach (array('CARAVELPAY_WALLET', 'CARAVELPAY_TITLE', 'CARAVELPAY_DESCRIPTION', 'CARAVELPAY_FEE_MODE', 'CARAVELPAY_FX_BUFFER', 'CARAVELPAY_TEST_MODE') as $key) {
             Configuration::deleteByName($key);
         }
         // Order states and order records stay: existing orders keep their history.
@@ -136,6 +136,9 @@ class CaravelPay extends PaymentModule
             $output .= $this->saveSettings(Tools::isSubmit('submitCaravelPayReconnect'));
         }
         $output .= $this->renderStatus();
+        if ($this->testMode()) {
+            $output .= $this->displayWarning($this->l('Test mode is on: checkouts are test checkouts with no real payment, shown only to the IP addresses listed under Shop Parameters > General > Maintenance. Test orders are never marked paid. Turn it off before taking real orders.'));
+        }
         return $output . $this->renderForm();
     }
 
@@ -153,6 +156,8 @@ class CaravelPay extends PaymentModule
         Configuration::updateGlobalValue('CARAVELPAY_FEE_MODE', \CaravelPay\FeeMode::normalize(Tools::getValue('CARAVELPAY_FEE_MODE')));
         // A percentage, 0 to 5, kept with at most two decimals; anything else is 0.
         Configuration::updateGlobalValue('CARAVELPAY_FX_BUFFER', (string) (\CaravelPay\Currency::bufferBps(Tools::getValue('CARAVELPAY_FX_BUFFER')) / 100));
+        // Test mode (1.2.3): test checkouts, shown only to the shop's maintenance IP addresses.
+        Configuration::updateGlobalValue('CARAVELPAY_TEST_MODE', (int) Tools::getValue('CARAVELPAY_TEST_MODE') === 1 ? '1' : '0');
         if ($wallet !== '' && Urls::address($wallet) === null) {
             return $this->displayError($this->l('Enter a Polygon address that starts with 0x.'));
         }
@@ -212,6 +217,9 @@ class CaravelPay extends PaymentModule
                 array('type' => 'select', 'name' => 'CARAVELPAY_FEE_MODE', 'label' => htmlspecialchars($texts['fees.setting'], ENT_COMPAT, 'UTF-8'),
                     'desc' => htmlspecialchars($texts['fees.help'], ENT_COMPAT, 'UTF-8'),
                     'options' => array('query' => $this->feeModeOptions($texts), 'id' => 'id', 'name' => 'name')),
+                array('type' => 'switch', 'name' => 'CARAVELPAY_TEST_MODE', 'label' => $this->l('Test mode'), 'is_bool' => true,
+                    'values' => array(array('id' => 'caravelpay_test_on', 'value' => 1, 'label' => $this->l('On')), array('id' => 'caravelpay_test_off', 'value' => 0, 'label' => $this->l('Off'))),
+                    'desc' => $this->l('Create test checkouts (no real payment): the payment page shows a test panel instead of payment options, and your shop gets the same signed webhooks, marked as test. While it is on, Caravel Pay is shown only to the maintenance IP addresses (Shop Parameters > General > Maintenance), and test orders are never marked paid.')),
                 array('type' => 'text', 'name' => 'CARAVELPAY_FX_BUFFER', 'label' => htmlspecialchars(\CaravelPay\Currency::bufferLabel(), ENT_COMPAT, 'UTF-8'), 'class' => 'fixed-width-sm',
                     'desc' => htmlspecialchars(\CaravelPay\Currency::bufferHelp(), ENT_COMPAT, 'UTF-8')),
             ),
@@ -231,8 +239,30 @@ class CaravelPay extends PaymentModule
             'CARAVELPAY_DESCRIPTION' => (string) Configuration::getGlobalValue('CARAVELPAY_DESCRIPTION'),
             'CARAVELPAY_FEE_MODE' => $this->feeMode(),
             'CARAVELPAY_FX_BUFFER' => $this->fxBuffer(),
+            'CARAVELPAY_TEST_MODE' => $this->testMode() ? 1 : 0,
         );
         return $helper->generateForm(array($form));
+    }
+
+    /**
+     * Who pays the fees: "seller" (the default), "split" or "buyer".
+     *
+     * @return string
+     */
+    public function testMode()
+    {
+        return '1' === (string) Configuration::getGlobalValue('CARAVELPAY_TEST_MODE');
+    }
+
+    /**
+     * Test mode: whether this visitor may see Caravel Pay: an IP address the shop lists for maintenance (its testers).
+     *
+     * @return bool
+     */
+    public function testVisible()
+    {
+        $allowed = array_filter(array_map('trim', explode(',', (string) Configuration::get('PS_MAINTENANCE_IP'))), 'strlen');
+        return in_array((string) Tools::getRemoteAddr(), $allowed, true);
     }
 
     /**
@@ -315,12 +345,15 @@ class CaravelPay extends PaymentModule
         if (!CaravelPayService::apiConfigured() || !$this->service()->connection->checkoutReady()) {
             return array();
         }
+        if ($this->testMode() && !$this->testVisible()) {
+            return array();
+        }
         $title = (string) Configuration::getGlobalValue('CARAVELPAY_TITLE');
         $option = new PaymentOption();
         $option->setModuleName($this->name)
             ->setCallToActionText($title !== '' ? $title : $this->l('Card, Apple Pay or Google Pay'))
             ->setAction($this->context->link->getModuleLink($this->name, 'redirect', array(), true));
-        $lines = array_filter(array((string) Configuration::getGlobalValue('CARAVELPAY_DESCRIPTION'), $this->currencyNotice($params['cart']), $this->feeNotice()), 'strlen');
+        $lines = array_filter(array($this->testMode() ? $this->l('TEST MODE: no real payment.') : '', (string) Configuration::getGlobalValue('CARAVELPAY_DESCRIPTION'), $this->currencyNotice($params['cart']), $this->feeNotice()), 'strlen');
         if ($lines) {
             $option->setAdditionalInformation(implode('', array_map(function ($line) {
                 return '<p>' . htmlspecialchars($line, ENT_QUOTES, 'UTF-8') . '</p>';
@@ -358,7 +391,7 @@ class CaravelPay extends PaymentModule
     {
         $token = $this->orderToken($idOrder);
         $link = $this->context->link;
-        return $this->service()->starter()->withFeeMode($this->feeMode())->withFxBuffer($this->fxBuffer())->start(
+        return $this->service()->starter()->withFeeMode($this->feeMode())->withFxBuffer($this->fxBuffer())->withTestMode($this->testMode())->start(
             (int) $idOrder,
             $link->getModuleLink($this->name, 'return', array('id_order' => (int) $idOrder, 't' => $token), true),
             $link->getModuleLink($this->name, 'return', array('id_order' => (int) $idOrder, 't' => $token, 'cancel' => 1), true),
@@ -495,6 +528,12 @@ class CaravelPay extends PaymentModule
             'hint.wallet' => $this->l('Check the payout wallet: it must be a Polygon address you control (not a token contract), then save again.'),
             'hint.generic' => $this->l('Check the payout wallet, then reconnect. If it keeps failing, email hello@caravelpay.app with your store URL.'),
             'note.created' => $this->l('Caravel Pay checkout %1$s created. The order updates when the payment is confirmed.'),
+            'note.test_created' => $this->l('TEST — test mode, no real payment. Caravel Pay test checkout %1$s created.'),
+            'note.test_status' => $this->l('TEST — not paid. Caravel Pay test checkout %1$s is now "%2$s" (test mode, no real payment).'),
+            'note.test_paid' => $this->l('TEST — not paid. Caravel Pay test checkout %1$s reached "paid" in test mode. No money moved: don\'t ship this order.'),
+            'note.test_ignored' => $this->l('Caravel Pay: an update for test checkout %1$s was ignored because test mode is off.'),
+            'start.test_mode_changed' => $this->l('This order was started in another mode (test or real). Please place a new order.'),
+            'status.test_mode' => $this->l('Test mode is on: checkouts are test checkouts with no real payment, shown only to the store\'s administrators.'),
             'note.confirming' => $this->l('Caravel Pay detected a payment and is waiting for confirmation. Don\'t ship yet.'),
             'note.underpaid' => $this->l('Caravel Pay: underpaid. $%1$s of $%2$s arrived (checkout %3$s). Hold the order and contact the buyer: accept it, ask for the difference, or refund from your wallet.'),
             'note.review' => $this->l('Caravel Pay: the payment for checkout %1$s needs a manual review (for example a payment after expiry or in a token that is not credited automatically). Keep the order on hold; a follow-up webhook arrives if it is resolved.'),

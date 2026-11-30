@@ -53,6 +53,13 @@ final class Messages
             'hint.generic' => 'Check the payout wallet, then reconnect. If it keeps failing, email hello@caravelpay.app with your store URL.',
             // Order notes (plain text).
             'note.created' => 'Caravel Pay checkout %1$s created. The order updates when the payment is confirmed.',
+            // Test mode (1.2.3).
+            'note.test_created' => 'TEST — test mode, no real payment. Caravel Pay test checkout %1$s created.',
+            'note.test_status' => 'TEST — not paid. Caravel Pay test checkout %1$s is now "%2$s" (test mode, no real payment).',
+            'note.test_paid' => 'TEST — not paid. Caravel Pay test checkout %1$s reached "paid" in test mode. No money moved: don\'t ship this order.',
+            'note.test_ignored' => 'Caravel Pay: an update for test checkout %1$s was ignored because test mode is off.',
+            'start.test_mode_changed' => 'This order was started in another mode (test or real). Please place a new order.',
+            'status.test_mode' => 'Test mode is on: checkouts are test checkouts with no real payment, shown only to the store\'s administrators.',
             'note.confirming' => 'Caravel Pay detected a payment and is waiting for confirmation. Don\'t ship yet.',
             'note.underpaid' => 'Caravel Pay: underpaid. $%1$s of $%2$s arrived (checkout %3$s). Hold the order and contact the buyer: accept it, ask for the difference, or refund from your wallet.',
             'note.review' => 'Caravel Pay: the payment for checkout %1$s needs a manual review (for example a payment after expiry or in a token that is not credited automatically). Keep the order on hold; a follow-up webhook arrives if it is resolved.',

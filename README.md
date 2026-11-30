@@ -83,6 +83,10 @@ they pay.
 - When no confirmed exchange rate is available, the checkout isn't created and the buyer is asked to try
   again shortly or choose another payment method.
 
+## Test mode
+
+From version 1.2.3: turn on **Test mode** to create test checkouts with no real payment. The payment page shows a test panel instead of payment options (pay in full, pay part, pay after expiry, let it expire), and the same signed webhooks arrive, marked as test. A test checkout never marks an order or invoice paid: it is noted "TEST — not paid". While test mode is on, Caravel Pay is shown only to the maintenance IP addresses (Shop Parameters > General > Maintenance). Turn it off before taking real payments. See https://caravelpay.app/docs/test-mode
+
 ## Switching from PayGate
 
 - Install Caravel Pay next to the PayGate module (`instantpayment_gateway`). Both can be enabled

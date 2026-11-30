@@ -24,6 +24,8 @@ final class CheckoutStarter
     private $feeMode = \CaravelPay\FeeMode::SELLER;
     /** @var int The store's margin on a converted amount, in basis points (0 unless set). */
     private $fxBufferBps = 0;
+    /** @var bool Test mode (1.2.3). */
+    private $testMode = false;
 
     /**
      * @param Connection     $connection Connection.
@@ -60,6 +62,19 @@ final class CheckoutStarter
     public function withFxBuffer($percent)
     {
         $this->fxBufferBps = \CaravelPay\Currency::bufferBps($percent);
+        return $this;
+    }
+
+    /**
+     * Test mode (1.2.3): new checkouts are test checkouts ("test": true): no real payment. Off, nothing is added, so a
+     * store sends the same request as before.
+     *
+     * @param bool $on Test mode setting.
+     * @return $this
+     */
+    public function withTestMode($on)
+    {
+        $this->testMode = (bool) $on;
         return $this;
     }
 
@@ -116,6 +131,10 @@ final class CheckoutStarter
         $saved = is_array($order->request) && $order->request ? $order->request : null;
         $current = (string) $order->currentCheckoutId;
         $attempt = max(1, (int) $order->attempt);
+        // Test mode: an order keeps the mode it was started in (a test order never becomes a real one, or back).
+        if ($saved !== null && !empty($saved['test']) !== $this->testMode) {
+            return StartResult::error('start.test_mode_changed');
+        }
         if ($saved !== null && ((isset($saved['amount']) ? $saved['amount'] : '') !== $amount || (isset($saved['currency']) ? $saved['currency'] : 'USD') !== $currency)) {
             if ($current !== '') {
                 return StartResult::error('start.changed');
@@ -174,6 +193,9 @@ final class CheckoutStarter
             if ($currency !== 'USD' && $this->fxBufferBps > 0) {
                 $body['fx_buffer_bps'] = $this->fxBufferBps;
             }
+            if ($this->testMode) {
+                $body['test'] = true;
+            }
             $this->orders->saveRequest($ref, $body, $attempt, $merchant);
         } else {
             $body = $saved;
@@ -188,6 +210,11 @@ final class CheckoutStarter
             $log->error('Order ' . $ref . ': Caravel Pay returned an invalid checkout.');
             return StartResult::error('start.invalid_response');
         }
+        if ($checkout->isTest() !== !empty($body['test'])) {
+            // Never send a buyer to a test checkout outside test mode, or the other way round.
+            $log->error('Order ' . $ref . ': the checkout was not created in the requested mode (test or real).');
+            return StartResult::error('start.invalid_response');
+        }
         if ($checkout->feeMode() !== \CaravelPay\FeeMode::normalize(isset($body['fee_mode']) ? $body['fee_mode'] : null)) {
             // Never send the buyer to a checkout that charges fees differently from what the store asked for.
             $log->error('Order ' . $ref . ': the checkout was not created with the requested "Who pays the fees" setting.');
@@ -198,7 +225,7 @@ final class CheckoutStarter
             return StartResult::error('start.changed_during');
         }
         $isNew = (string) $after->currentCheckoutId !== $checkout->id();
-        $this->orders->linkCheckout($ref, $checkout, $merchant, $isNew, $isNew ? trim(trim($this->messages->render('note.created', array($checkout->id())) . ' ' . $this->messages->feeNote($checkout)) . ' ' . $this->messages->currencyNote($checkout)) : '');
+        $this->orders->linkCheckout($ref, $checkout, $merchant, $isNew, $isNew ? trim(trim($this->messages->render($checkout->isTest() ? 'note.test_created' : 'note.created', array($checkout->id())) . ' ' . $this->messages->feeNote($checkout)) . ' ' . $this->messages->currencyNote($checkout)) : '');
         $log->info('Order ' . $ref . ': checkout ' . $checkout->id() . ($isNew ? ' created.' : ' resumed.'));
         return StartResult::redirect($checkout->checkoutUrl(), $checkout);
     }

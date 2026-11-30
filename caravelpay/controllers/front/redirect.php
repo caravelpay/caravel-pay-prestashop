@@ -39,7 +39,8 @@ class CaravelPayRedirectModuleFrontController extends ModuleFrontController
             }
         }
         $customer = new Customer((int) $cart->id_customer);
-        if (!$authorized || !Validate::isLoadedObject($customer) || !$this->module->cartIsPayable($cart) || !$this->module->service()->connection->checkoutReady()) {
+        if (!$authorized || !Validate::isLoadedObject($customer) || !$this->module->cartIsPayable($cart) || !$this->module->service()->connection->checkoutReady()
+            || ($this->module->testMode() && !$this->module->testVisible())) {
             $this->fail('start.unavailable');
             return;
         }

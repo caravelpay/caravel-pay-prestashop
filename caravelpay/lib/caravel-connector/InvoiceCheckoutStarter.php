@@ -22,6 +22,8 @@ final class InvoiceCheckoutStarter
     private $connection;
     /** @var string Who pays the fees for new checkouts. */
     private $feeMode = \CaravelPay\FeeMode::SELLER;
+    /** @var bool Test mode (1.2.3). */
+    private $testMode = false;
 
     /**
      * @param Connection $connection Connection.
@@ -40,6 +42,19 @@ final class InvoiceCheckoutStarter
     public function withFeeMode($mode)
     {
         $this->feeMode = \CaravelPay\FeeMode::normalize($mode);
+        return $this;
+    }
+
+    /**
+     * Test mode (1.2.3): new checkouts are test checkouts ("test": true): no real payment. Off, nothing is added, so a
+     * store sends the same request as before.
+     *
+     * @param bool $on Test mode setting.
+     * @return $this
+     */
+    public function withTestMode($on)
+    {
+        $this->testMode = (bool) $on;
         return $this;
     }
 
@@ -89,6 +104,9 @@ final class InvoiceCheckoutStarter
                     'cancel_url' => (string) $cancelUrl,
                     'callback_url' => (string) $callbackUrl,
                 ), $mode);
+                if ($this->testMode) {
+                    $body['test'] = true;
+                }
                 try {
                     $response = $this->connection->api()->createCheckout($credentials, $body);
                     break;
@@ -105,6 +123,10 @@ final class InvoiceCheckoutStarter
             $checkout = Checkout::fromArray(isset($response['body']) ? $response['body'] : null);
             if ($checkout === null || !$checkout->hasValidCheckoutUrl() || $checkout->amount() !== $sent || $checkout->currency() !== $currency) {
                 $log->error('Invoice ' . $base . ': Caravel Pay returned an invalid checkout.');
+                return StartResult::error('start.invalid_response');
+            }
+            if ($checkout->isTest() !== $this->testMode) {
+                $log->error('Invoice ' . $base . ': the checkout was not created in the requested mode (test or real).');
                 return StartResult::error('start.invalid_response');
             }
             if ($checkout->feeMode() !== $mode) {

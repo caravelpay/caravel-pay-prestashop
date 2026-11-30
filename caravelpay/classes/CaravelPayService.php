@@ -54,7 +54,7 @@ class CaravelPayService implements EventLog
     /** @return WebhookProcessor */
     public function processor()
     {
-        return new WebhookProcessor($this->connection, $this->orders, $this, $this->messages, $this->module->callbackUrls());
+        return (new WebhookProcessor($this->connection, $this->orders, $this, $this->messages, $this->module->callbackUrls()))->withTestMode($this->module->testMode());
     }
 
     /** @return CheckoutStarter */

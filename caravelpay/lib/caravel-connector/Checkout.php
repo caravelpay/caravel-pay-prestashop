@@ -73,6 +73,10 @@ final class Checkout
                 $data['buyer_total_estimate'] = $value['buyer_total_estimate'];
             }
         }
+        // Test mode (1.2.3): a test checkout says so; a real one never carries the field.
+        if (isset($value['test']) && $value['test'] === true) {
+            $data['test'] = true;
+        }
         $payout = self::parsePayout(isset($value['payout']) ? $value['payout'] : null);
         if ($payout !== null) {
             $data['payout'] = $payout;
@@ -179,6 +183,14 @@ final class Checkout
     }
 
     /** @return string Who pays the fees: "seller" (no fee_mode on the checkout), "split" or "buyer". */
+    public function isTest()
+    {
+        return !empty($this->data['test']);
+    }
+
+    /**
+     * @return string seller, split or buyer.
+     */
     public function feeMode()
     {
         return isset($this->data['fee_mode']) ? $this->data['fee_mode'] : 'seller';

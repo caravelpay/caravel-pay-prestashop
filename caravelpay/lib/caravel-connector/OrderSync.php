@@ -18,6 +18,8 @@ final class OrderSync
 {
     /** @var Messages */
     private $messages;
+    /** @var bool Test mode (1.2.3): whether the store is in test mode now. */
+    private $testMode = false;
 
     /**
      * @param Messages $messages Texts.
@@ -25,6 +27,18 @@ final class OrderSync
     public function __construct(Messages $messages)
     {
         $this->messages = $messages;
+    }
+
+    /**
+     * Test mode: test checkouts are applied only while it is on, and never complete an order.
+     *
+     * @param bool $on Whether the store is in test mode.
+     * @return $this
+     */
+    public function withTestMode($on)
+    {
+        $this->testMode = (bool) $on;
+        return $this;
     }
 
     /**
@@ -50,6 +64,9 @@ final class OrderSync
         $marker = $status . ($isCurrent ? '' : '@' . $checkoutId);
         $changed = $order->marker !== $marker;
 
+        if ($checkout->isTest()) {
+            return $this->test($order, $checkout, $status, $isCurrent, $marker, $changed);
+        }
         if ($status === 'paid') {
             return $this->paid($order, $checkout, $expected);
         }
@@ -153,6 +170,61 @@ final class OrderSync
             $decision->followUpNote = $this->messages->render('note.paid_late');
         }
         return $this->tag($decision, 'paid', $txHash);
+    }
+
+    /**
+     * Test mode (1.2.3): a TEST checkout. Outside test mode it is ignored (noted once). Inside, it follows the real rules
+     * but never completes: paid, underpaid and review hold the order with a "TEST — not paid" note; expired cancels an
+     * open order; confirming adds a note. Billing platforms only log a hold: a test checkout is never recorded as paid.
+     *
+     * @return Decision
+     */
+    private function test(OrderSnapshot $order, Checkout $checkout, $status, $isCurrent, $marker, $changed)
+    {
+        $checkoutId = $checkout->id();
+        if (!$this->testMode) {
+            $decision = Decision::make('ignored', 200, 'Test checkout ignored: test mode is off.');
+            if ($order->marker !== 'test-ignored') {
+                $decision->action = Decision::NOTE;
+                $decision->note = $this->messages->render('note.test_ignored', array($checkoutId));
+                $decision->marker = 'test-ignored';
+            }
+            return $this->tag($decision, $status);
+        }
+        if (!$isCurrent && in_array($status, array('awaiting_payment', 'confirming', 'expired'), true)) {
+            return $this->tag(Decision::make('ignored', 200, 'Older test checkout; the order follows its newest checkout.'), $status);
+        }
+        $decision = Decision::make('test', 200, 'test ' . $status);
+        $decision->marker = $marker;
+        $note = $status === 'paid' ? $this->messages->render('note.test_paid', array($checkoutId)) : $this->messages->render('note.test_status', array($checkoutId, $status));
+        switch ($status) {
+            case 'paid':
+            case 'underpaid':
+            case 'review':
+                if ($changed || $order->state !== OrderSnapshot::HELD) {
+                    $decision->action = in_array($order->state, array(OrderSnapshot::OPEN, OrderSnapshot::HELD, OrderSnapshot::CANCELLED), true) ? Decision::HOLD : Decision::NOTE;
+                    $decision->note = $note;
+                }
+                break;
+            case 'expired':
+                if ($order->state === OrderSnapshot::OPEN) {
+                    $decision->action = Decision::CANCEL;
+                    $decision->note = $note;
+                } elseif ($changed) {
+                    $decision->action = Decision::NOTE;
+                    $decision->note = $note;
+                }
+                break;
+            case 'confirming':
+                if ($changed) {
+                    $decision->action = Decision::NOTE;
+                    $decision->note = $note;
+                }
+                break;
+            default:
+                break;
+        }
+        return $this->tag($decision, $status);
     }
 
     /**
